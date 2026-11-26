@@ -4383,8 +4383,6 @@ func _page_market() -> void:
 	var lv := UI.vbox(12)
 	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(lv)
-	if market_tab == "silah":
-		lv.add_child(_store_hero())
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -4406,6 +4404,44 @@ func _page_market() -> void:
 					continue      # timed (crate) weapons stay buyable: buying makes them permanent
 				ids.append(id)
 			ids.sort_custom(func(x, y): return int(GS.WEAPONS[x]["price"]) > int(GS.WEAPONS[y]["price"]))
+			# v4.19: class filter chips (CS-style category bar) above the grid
+			var cats: Array = []
+			for id in ids:
+				var c0 := str(GS.WEAPONS[id].get("cls", ""))
+				if c0 != "" and not c0 in cats:
+					cats.append(c0)
+			if mk_cls != "" and not mk_cls in cats:
+				mk_cls = ""
+			var fbar := HFlowContainer.new()
+			fbar.add_theme_constant_override("h_separation", 6)
+			fbar.add_theme_constant_override("v_separation", 6)
+			lv.add_child(fbar)
+			lv.move_child(fbar, lv.get_child_count() - 2)
+			for c in [""] + cats:
+				var n := 0
+				for id in ids:
+					if c == "" or str(GS.WEAPONS[id].get("cls", "")) == c:
+						n += 1
+				var on2: bool = mk_cls == c
+				var cb := Button.new()
+				cb.text = ("TÜMÜ" if c == "" else str(c).to_upper()) + "  " + str(n)
+				cb.set_meta("sfx", true)
+				cb.focus_mode = Control.FOCUS_NONE
+				cb.custom_minimum_size = Vector2(0, 36)
+				cb.add_theme_font_override("font", UI.font("Rajdhani-Bold"))
+				cb.add_theme_font_size_override("font_size", 15)
+				var csb := UI.sb(Color(1, 0.55, 0.12, 0.18) if on2 else Color(1, 1, 1, 0.04), UI.ACCENT if on2 else Color(1, 1, 1, 0.12), 1, 3, 0)
+				csb.content_margin_left = 12; csb.content_margin_right = 12
+				cb.add_theme_stylebox_override("normal", csb)
+				var chs: StyleBoxFlat = csb.duplicate(); chs.bg_color = Color(1, 1, 1, 0.1)
+				cb.add_theme_stylebox_override("hover", chs)
+				cb.add_theme_stylebox_override("pressed", chs)
+				cb.add_theme_color_override("font_color", Color.WHITE if on2 else Color(1, 1, 1, 0.6))
+				cb.add_theme_color_override("font_hover_color", Color.WHITE)
+				cb.pressed.connect(func(): SFX.ui("ui_tab", -8); mk_cls = c; show_page("market"))
+				fbar.add_child(cb)
+			if mk_cls != "":
+				ids = ids.filter(func(x): return str(GS.WEAPONS[x].get("cls", "")) == mk_cls)
 			if ids.is_empty():
 				lv.add_child(UI.lbl("Tüm silahlara sahipsin!", 24, UI.GREEN))
 			else:
@@ -4415,7 +4451,7 @@ func _page_market() -> void:
 					var gi := _store_grade(id)
 					var w: Dictionary = GS.WEAPONS[id]
 					grid.add_child(_item_tile(id, "std", STORE_GRADE_COL[gi], str(w.get("cls", "")).to_upper(), str(w["name"]), STORE_GRADE_NAME[gi],
-						"◉ " + UI.money(int(w["price"])), UI.GOLD, Vector2(0, 200), id == mk_sel, func(): mk_sel = id; set_showcase(id); show_page("market")))
+						"◉ " + UI.money(int(w["price"])), UI.GOLD, Vector2(0, 186), id == mk_sel, func(): mk_sel = id; set_showcase(id); show_page("market")))
 				var gi2 := _store_grade(mk_sel)
 				var price := int(GS.WEAPONS[mk_sel]["price"])
 				var pnl := _weapon_panel(mk_sel, "std", STORE_GRADE_COL[gi2], STORE_GRADE_NAME[gi2], [
@@ -4476,6 +4512,7 @@ func _page_market() -> void:
 			lv.add_child(_gear_page())
 
 var mk_sel := ""
+var mk_cls := ""
 var mk_skin := ""
 var mk_info: PanelContainer
 func _mk_preview(id: String, skin: String) -> void:
@@ -4796,7 +4833,7 @@ func _store_hero() -> Control:
 		if GS.WEAPONS.has(fid) and not GS.owned(fid):
 			feat = fid; break
 	var row := UI.hbox(12)
-	row.custom_minimum_size = Vector2(0, 250)
+	row.custom_minimum_size = Vector2(0, 170)
 	# featured weapon (2/3)
 	var big := PanelContainer.new()
 	big.size_flags_horizontal = Control.SIZE_EXPAND_FILL

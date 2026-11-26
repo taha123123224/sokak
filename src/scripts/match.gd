@@ -391,7 +391,8 @@ func _build() -> void:
 			msb.global_transform = m3.global_transform
 	# v4.8 surroundings: relief terrain, sea, city / forest filler outside the playable area
 	var _osk := preload("res://scripts/outskirts.gd")
-	var use_osk: bool = _osk.has_theme(map_id) and not OS.has_environment("NOOSK")
+	# v4.19: smaller, lighter backdrop ring around the map (realistic view from inside, less load time)
+	var use_osk: bool = _osk.has_theme(map_id)   # v4.19: kept, but a smaller/lighter ring (see outskirts.gd)
 	if use_osk:
 		var osk = _osk.new()
 		osk.name = "Outskirts"
@@ -555,7 +556,8 @@ func _build() -> void:
 	tw.tween_callback(loading.get_parent().queue_free)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# v4.7 helicopter insertion + parachute (PUBG-style), then spawn
-	var want_intro: bool = bool(GS.settings.get("insertion", true)) and (OS.has_environment("INTRO") or not "--shot" in str(OS.get_cmdline_user_args())) and not cfg.get("bench", false)
+	# v4.19: helicopter insertion removed from the flow (players spawn straight in); kept only for INTRO=1 tests
+	var want_intro: bool = OS.has_environment("INTRO") and not cfg.get("bench", false)
 	if want_intro and player and ResourceLoader.exists("res://assets/models/heli_ch47.glb"):
 		countdown = 999.0
 		hud.root.visible = false

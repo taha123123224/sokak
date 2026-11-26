@@ -234,8 +234,8 @@ void fragment() {
 """
 
 func _terrain() -> void:
-	var N := 200
-	var E := 2600.0
+	var N := 128     # v4.19: smaller, lighter backdrop (was 200 / 2600 m)
+	var E := 1500.0
 	var xs := PackedFloat32Array()
 	for i in N + 1:
 		var u := float(i) / N * 2.0 - 1.0
@@ -463,7 +463,7 @@ func _pick_pos(b0: float, b1: float, power: float) -> Vector3:
 
 func _buildings() -> void:
 	var style: String = th.get("city", "")
-	var n := int(float(th.get("n_bld", 0)) * q)
+	var n := int(float(th.get("n_bld", 0)) * q * 0.55)
 	var b0: float = th.get("b0", 6.0)
 	var b1: float = th.get("b1", 400.0)
 	var PAL := {
@@ -958,7 +958,7 @@ static func map_trees(parent: Node3D, list: Array, statics: Node3D) -> void:
 
 func _trees() -> void:
 	var kind: String = th.get("trees", "broad")
-	var n := int(float(th.get("n_tree", 1000)) * q * 1.6)
+	var n := int(float(th.get("n_tree", 1000)) * q * 0.9)
 	var xf := []; var cols := []
 	var tries := 0
 	# v4.11: keep a clear verge around the playable area (real trees, real crown sizes: they must not
@@ -966,7 +966,7 @@ func _trees() -> void:
 	var tree_from := 9.0 if th.get("city", "") in ["sheds", "facility"] else 13.0
 	while xf.size() < n and tries < n * 5:
 		tries += 1
-		var p := _pick_pos(tree_from, 1100.0, 1.9)
+		var p := _pick_pos(tree_from, 650.0, 1.9)
 		var x := p.x; var z := p.z
 		# clump them into forests with the noise, keep clearings
 		var fn := noise.get_noise_2d(x * 2.0, z * 2.0)
