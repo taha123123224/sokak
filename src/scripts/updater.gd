@@ -7,8 +7,8 @@ signal update_available(info: Dictionary)
 signal progress(frac: float, text: String)
 signal failed(msg: String)
 
-const VERSION := "4.19.0"
-const BUILD := 81
+const VERSION := "4.20.0"
+const BUILD := 82
 var latest := {}
 var _dl: HTTPRequest
 var _total := 0

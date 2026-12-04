@@ -578,7 +578,9 @@ func _process(delta: float) -> void:
 	var frozen: bool = match_node.paused or match_node.ended or match_node.countdown > 0 or (match_node.hud != null and match_node.hud.typing) or busy_k > 0.3
 	# recoil recovery
 	if recoil_vel.length() > 0.0001:
-		var step = recoil_vel * min(delta * 22.0, 1.0)
+		# v4.20: heavier cartridges snap the muzzle up faster and the view settles slower (real recoil feel)
+		var rw: float = clampf(float(wdata.get("recoil", 0.02)) / 0.1, 0.0, 1.0) if not wdata.is_empty() else 0.2
+		var step = recoil_vel * min(delta * lerpf(24.0, 14.0, rw), 1.0)
 		pitch += step.x
 		yaw += step.y
 		recoil_vel -= step

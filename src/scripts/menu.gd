@@ -739,7 +739,7 @@ func thumb_rect(id: String, skin: String, size: Vector2) -> TextureRect:
 ## CS2-style top bar: a soft dark gradient (no hard box) with icon buttons on the left, the page tabs centred
 ## with the LOBİ tab in the middle, and currencies + level on the right; friends live in a slim rail on the right edge.
 const NAV_L := [["bag", "ÇANTA"], ["loadout", "DONANIM"], ["market", "MAĞAZA"], ["crate", "KASA"]]
-const NAV_R := [["pass", "SEZON"], ["leader", "SIRALAMA"], ["rooms", "ODALAR"], ["mods", "EKLENTİLER"]]
+const NAV_R := [["pass", "SEZON"], ["leader", "SIRALAMA"], ["rooms", "ODALAR"]]
 var friends_rail: VBoxContainer
 
 func _build_topbar() -> void:
@@ -2404,6 +2404,49 @@ class SegBar extends Control:
 				draw_rect(Rect2(x, 0, sw * fill, size.y), c)
 
 ## Big weapon info card used by Market and Donanım: art, rarity, name, ability, segmented stats, numbers, actions
+## v4.20: recoil spray preview drawn from the weapon's real recoil numbers (same formula as player.gd)
+class RecoilPattern extends Control:
+	var rec := 0.02
+	var hrec := 0.006
+	var shots := 20
+	var seed_k := 0
+	var col := Color(1, 0.55, 0.12)
+	func _draw() -> void:
+		var w := size.x; var h := size.y
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.03))
+		draw_line(Vector2(w * 0.5, 6), Vector2(w * 0.5, h - 6), Color(1, 1, 1, 0.08), 1.0)
+		var pts: Array = []
+		var p := Vector2.ZERO
+		for n in shots:
+			var climb: float = 1.0 + min(n, 10) * 0.07
+			if n > 10: climb = 0.55
+			var rk := rec * 0.95 * climb
+			var hr := 0.0
+			if n > 4:
+				hr = hrec * 1.25 * sin(float(n - 4) * 0.42 + float(seed_k % 7)) * min(float(n - 4) / 4.0, 1.0)
+			p += Vector2(hr, rk)
+			pts.append(p)
+		var sc := (h - 24.0) / 0.45      # fixed scale: 0.45 rad of climb fills the box -> weapons compare honestly
+		var prev := Vector2(w * 0.5, h - 10)
+		for i in pts.size():
+			var q := Vector2(w * 0.5 + pts[i].x * sc * 2.5, h - 10 - pts[i].y * sc)
+			q.y = maxf(q.y, 6.0); q.x = clampf(q.x, 6.0, w - 6.0)
+			draw_line(prev, q, Color(col, 0.25), 1.0)
+			draw_circle(q, 2.6 if i > 0 else 3.4, Color(col, 1.0 - float(i) / float(pts.size()) * 0.6))
+			prev = q
+
+const CALIBER := {"ak47": "7.62×39 mm", "akm": "7.62×39 mm", "m4a1": "5.56×45 NATO", "m4k": "5.56×45 NATO", "aug": "5.56×45 NATO",
+	"scar": "7.62×51 NATO", "kuzgun": "6.8 mm", "mp5": "9×19 mm", "vityaz": "9×19 mm", "ump45": ".45 ACP", "vector": ".45 ACP",
+	"uzi": "9×19 mm", "p90": "5.7×28 mm", "m249": "5.56×45 NATO", "rpk16": "5.45×39 mm", "spas": "12 kalibre", "r870": "12 kalibre",
+	"awp": ".338 Lapua", "awm": ".338 Lapua", "kar98": "7.92×57 mm", "glock": "9×19 mm", "usp": ".45 ACP", "m1911": ".45 ACP",
+	"fn502": ".22 LR", "deagle": ".50 AE", "revolver": ".357 Magnum", "kartal": ".44 Magnum"}
+
+func _recoil_word(r: float) -> Array:
+	if r < 0.011: return ["DÜŞÜK", Color("7ee08a")]
+	if r < 0.02: return ["ORTA", Color("e6d36a")]
+	if r < 0.04: return ["YÜKSEK", Color("ff9b4a")]
+	return ["ÇOK YÜKSEK", Color("ff5a4a")]
+
 func _weapon_panel(id: String, skin: String, grade: Color, grade_name: String, actions: Array) -> PanelContainer:
 	var w: Dictionary = GS.WEAPONS[id]
 	var pc := PanelContainer.new()
@@ -2444,6 +2487,26 @@ func _weapon_panel(id: String, skin: String, grade: Color, grade_name: String, a
 			sv.add_child(UI.lbl(kv[0], 11, Color(1, 1, 1, 0.5), "Nav"))
 			sv.add_child(UI.lbl(kv[1], 24, Color.WHITE, "Display"))
 			nums.add_child(sv)
+		# v4.20: real-world data strip — caliber, recoil class and the spray pattern it produces
+		var rh := UI.hbox(12)
+		v.add_child(rh)
+		var rp := RecoilPattern.new()
+		rp.rec = float(w.get("recoil", 0.02)); rp.hrec = float(w.get("hrec", 0.006))
+		rp.shots = clampi(int(w.get("mag", 20)), 3, 20) if w.get("auto", false) else 5
+		rp.seed_k = hash(id)
+		rp.col = grade.lightened(0.25)
+		rp.custom_minimum_size = Vector2(92, 104)
+		rh.add_child(rp)
+		var rv := UI.vbox(2)
+		rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		rh.add_child(rv)
+		rv.add_child(UI.lbl("KALİBRE", 11, Color(1, 1, 1, 0.5), "Nav"))
+		rv.add_child(UI.lbl(str(CALIBER.get(id, "—")), 20, Color.WHITE, "Display"))
+		var rw := _recoil_word(float(w.get("recoil", 0.02)))
+		rv.add_child(UI.lbl("TEPME", 11, Color(1, 1, 1, 0.5), "Nav"))
+		rv.add_child(UI.lbl(str(rw[0]), 20, rw[1], "Display"))
+		rv.add_child(UI.lbl(("Seri atış deseni (%d mermi)" % rp.shots) if w.get("auto", false) else "Tek atış tepmesi", 12, UI.DIM, "Inter"))
 		for r in _stat_rows(id).slice(0, 7):
 			v.add_child(_seg_stat(r[0], r[1], r[2]))
 	var sp := Control.new(); sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2470,7 +2533,7 @@ func _page_loadout() -> void:
 	cam_look = LOBBY_LOOK + Vector3(1.15, 0.0, 0.0)
 	var set := GS.active_set()
 	var vh: float = ui.size.y if ui.size.y > 0 else 1080.0
-	if lo_sel == "" or not GS.owned(lo_sel):
+	if lo_sel == "" or not GS.WEAPONS.has(lo_sel):
 		lo_sel = str(set.get("ana", "ak47"))
 	var frame := Control.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2526,12 +2589,18 @@ func _page_loadout() -> void:
 	# weapon columns
 	var pist: Array = []
 	var prim: Array = []
-	for id in GS.WEAPONS.keys():
-		if GS.WEAPONS[id].get("hidden", false) or not GS.owned(id):
-			continue
-		match str(GS.WEAPONS[id]["cat"]):
-			"tabanca": pist.append(id)
-			"ana": prim.append(id)
+	# v4.20: owned weapons first, then the locked ones (dimmed, with price) so the sheet shows the whole arsenal
+	for pass_owned in [true, false]:
+		var ids: Array = []
+		for id in GS.WEAPONS.keys():
+			if GS.WEAPONS[id].get("hidden", false) or GS.owned(id) != pass_owned:
+				continue
+			ids.append(id)
+		ids.sort_custom(func(x, y): return int(GS.WEAPONS[x].get("price", 0)) < int(GS.WEAPONS[y].get("price", 0)))
+		for id in ids:
+			match str(GS.WEAPONS[id]["cat"]):
+				"tabanca": pist.append(id)
+				"ana": prim.append(id)
 	var half := int(ceil(prim.size() / 2.0))
 	var cols: Array = [["TABANCALAR", pist], ["ANA SİLAHLAR", prim.slice(0, half)], ["", prim.slice(half)]]
 	for col in cols:
@@ -2552,10 +2621,14 @@ func _page_loadout() -> void:
 	var sd: Dictionary = GS.SKINS.get(sk, GS.SKINS["std"])
 	var cat := str(GS.WEAPONS[lo_sel]["cat"])
 	var equipped: bool = str(set.get(cat, "")) == lo_sel
-	var card := _weapon_panel(lo_sel, sk, GS.RARITY_COLORS[int(sd["rarity"])], str(GS.RARITY_NAMES[int(sd["rarity"])]).to_upper(), [
+	var acts: Array = [
 		[["✔ KUŞANILDI" if equipped else "KUŞAN  (Set %d)" % (int(GS.profile["active_set"]) + 1), func():
 			GS.active_set()[cat] = lo_sel; GS.save_profile(); SFX.ui("inv_equip", -4); _toast(str(GS.WEAPONS[lo_sel]["name"]) + " kuşanıldı", UI.GREEN); show_page("loadout"), not equipped, equipped]],
-		[["3D İNCELE", func(): _inspect(lo_sel, sk), false], ["KAPLAMA / GELİŞTİR", func(): bag_sel = lo_sel; show_page("bag"), false]]])
+		[["3D İNCELE", func(): _inspect(lo_sel, sk), false], ["KAPLAMA / GELİŞTİR", func(): bag_sel = lo_sel; show_page("bag"), false]]]
+	if not GS.owned(lo_sel):
+		acts = [[["MAĞAZADA AL  ◉ " + UI.money(int(GS.WEAPONS[lo_sel].get("price", 0))), func(): mk_sel = lo_sel; market_tab = "silah"; show_page("market"), true]],
+			[["3D İNCELE", func(): _inspect(lo_sel, sk), false]]]
+	var card := _weapon_panel(lo_sel, sk, GS.RARITY_COLORS[int(sd["rarity"])], str(GS.RARITY_NAMES[int(sd["rarity"])]).to_upper(), acts)
 	card.custom_minimum_size = Vector2(400, 0)
 	row.add_child(card)
 	var x := UI.btn("✕", func(): show_page("lobby"), 20, false, 40, 40)
@@ -2568,8 +2641,11 @@ func _lo_tile(id: String, cat: String, sz: Vector2) -> Control:
 	var equipped: bool = str(GS.active_set().get(cat, "")) == id
 	var lv := GS.wlvl(id)
 	var t := _item_tile(id, sk, GS.RARITY_COLORS[int(sd["rarity"])], ("● KUŞANILI" if equipped else ""), str(GS.WEAPONS[id]["name"]),
-		str(sd["name"]), ("+%d" % lv) if lv > 0 else "", GS.lvl_color(lv) if lv > 0 else Color.WHITE, sz, id == lo_sel,
+		str(sd["name"]) if GS.owned(id) else "Kilitli", ("+%d" % lv) if lv > 0 else ("" if GS.owned(id) else "◉ " + UI.money(int(GS.WEAPONS[id].get("price", 0)))),
+		GS.lvl_color(lv) if lv > 0 else (Color.WHITE if GS.owned(id) else UI.GOLD), sz, id == lo_sel,
 		func(): lo_sel = id; set_showcase(id); show_page("loadout"))
+	if not GS.owned(id):
+		t.modulate = Color(1, 1, 1, 0.5)
 	t.tooltip_text = "%s · %s%s" % [GS.WEAPONS[id]["name"], sd["name"], " (kuşanılı)" if equipped else ""]
 	return t
 
@@ -2662,7 +2738,7 @@ func _page_play() -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	cc.add_child(grid)
-	for mid in GS.MAPS.keys():
+	for mid in GS.map_ids():
 		grid.add_child(_play_map_card(mid, Vector2(cw, cw / 0.62)))
 	# bottom bar: options + GO
 	var bar := PanelContainer.new()
@@ -2824,7 +2900,8 @@ func _play_go() -> void:
 	if GS.play_mode == "online":
 		online.quick_join()
 		return
-	var pool: Array = play_maps if play_maps.size() > 0 else GS.MAPS.keys()
+	var pool: Array = play_maps.filter(func(x): return x in GS.map_ids()) if play_maps.size() > 0 else GS.map_ids()
+	if pool.is_empty(): pool = GS.map_ids()
 	var md := play_sel_mode
 	var tgt := 6 if md == "sabotaj" else (3 if md == "bayrak" else (99 if md == "gungame" else (60 if GS.MODES[md]["teams"] else 40)))
 	var cfg := {"name": "Hızlı Oyun", "map": pool[randi() % pool.size()], "mode": md, "bots": play_bots, "diff": play_diff,
@@ -2836,7 +2913,7 @@ func _quick_play() -> void:
 	if GS.play_mode == "online":
 		online.quick_join()
 		return
-	var maps := GS.MAPS.keys()
+	var maps := GS.map_ids()
 	var cfg := {"name": "Hızlı Oyun", "map": maps[randi() % maps.size()], "mode": ["ffa", "tdm", "tdm", "ffa", "gungame"][randi() % 5], "bots": 9, "diff": 1, "time": 8, "target": 40, "team": "a", "no": randi_range(100, 999)}
 	if cfg["mode"] == "tdm": cfg["target"] = 60
 	if cfg["mode"] == "gungame": cfg["target"] = 99
@@ -6298,8 +6375,8 @@ func _page_rooms() -> void:
 
 func _gen_rooms() -> void:
 	fake_rooms.clear()
-	var names := ["Takılalım gelin", "Sadece AWP!", "Pro Oyuncular", "Gece Operasyonu", "Klan Savaşı - KRTL", "Yeni başlayanlar", "Bıçak düellosu", "Safranbolu sever", "Gemide kapışma", "1v1 gel", "Tetikçiler Kulübü", "Hızlı maç", "Sokak Kralları", "Hile yok!"]
-	var maps := GS.MAPS.keys()
+	var names := ["Takılalım gelin", "Sadece AWP!", "Pro Oyuncular", "Gece Operasyonu", "Klan Savaşı - KRTL", "Yeni başlayanlar", "Bıçak düellosu", "Safranbolu sever", "Kereste ustaları", "1v1 gel", "Tetikçiler Kulübü", "Hızlı maç", "Sokak Kralları", "Hile yok!"]
+	var maps := GS.map_ids()
 	var modes := GS.MODES.keys()
 	for i in names.size():
 		var md: String = modes[randi() % modes.size()]
@@ -6307,7 +6384,6 @@ func _gen_rooms() -> void:
 		if names[i] == "Bıçak düellosu": md = "knife"
 		var mp: String = maps[randi() % maps.size()]
 		if names[i] == "Safranbolu sever": mp = "safranbolu"
-		if names[i] == "Gemide kapışma": mp = "gemi"
 		fake_rooms.append({"no": randi_range(10, 400), "name": names[i], "map": mp, "mode": md, "bots": randi_range(3, 13), "diff": randi_range(0, 2), "time": [5, 8, 10][randi() % 3], "target": 40 if md != "tdm" and md != "sniper" else 60, "team": "a", "playing": randf() < 0.3, "pass": randf() < 0.15})
 
 func _create_room_dialog() -> void:
@@ -6331,13 +6407,16 @@ func _chip(text: String, on: bool, cb: Callable, w: int = 0) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(w, 38)
+	b.custom_minimum_size = Vector2(w, 40)
+	b.set_meta("sfx", true)
 	b.add_theme_font_override("font", UI.font("Rajdhani-Bold"))
 	b.add_theme_font_size_override("font_size", 16)
-	b.add_theme_stylebox_override("normal", UI.sb(Color(0.33, 0.47, 0.6, 0.6) if on else Color(0.14, 0.15, 0.17, 1), Color(0.6, 0.8, 1.0, 0.6) if on else Color(1, 1, 1, 0.06), 1, 2, 8))
-	b.add_theme_stylebox_override("hover", UI.sb(Color(0.22, 0.24, 0.27, 1), Color(1, 1, 1, 0.3), 1, 2, 8))
-	b.add_theme_stylebox_override("pressed", UI.sb(Color(0.33, 0.47, 0.6, 0.7), Color(0.6, 0.8, 1.0, 0.6), 1, 2, 8))
-	b.add_theme_color_override("font_color", Color.WHITE if on else UI.TEXT)
+	var n := UI.sb(Color(1, 0.55, 0.12, 0.9) if on else Color(1, 1, 1, 0.04), UI.ACCENT if on else Color(1, 1, 1, 0.1), 1, 4, 8)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", UI.sb(Color(1, 0.6, 0.2, 1) if on else Color(1, 1, 1, 0.1), Color(1, 1, 1, 0.35), 1, 4, 8))
+	b.add_theme_stylebox_override("pressed", n)
+	b.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if on else UI.TEXT)
+	b.add_theme_color_override("font_hover_color", Color(0.08, 0.06, 0.04) if on else Color.WHITE)
 	b.pressed.connect(func(): SFX.play("ui_click", -8); cb.call())
 	return b
 
@@ -6347,107 +6426,155 @@ func _set_label(v: VBoxContainer, t: String) -> void:
 ## modern room setup, shared by bot rooms and online rooms.
 ## online: shows player limit / ranked instead of bots. done: called with the final cfg (null = bot room default)
 func _room_dialog(cfg: Dictionary, is_online: bool = false, done: Callable = Callable()) -> void:
-	var v := _modal(1280, 790)
+	# v4.20: modern room setup — big map preview + thumbnail strip on the left, segmented rules panel on the right
+	if not GS.MAPS.has(str(cfg.get("map", ""))) or GS.MAPS[str(cfg["map"])].get("hidden", false):
+		cfg["map"] = "mahalle"
+	var v := _modal(1400, 840)
 	_room_backdrop(str(cfg["map"]))
-	var rsb := UI.sb(Color(0.08, 0.085, 0.095, 0.96), Color(1, 1, 1, 0.08), 1, 2, 24)
-	rsb.border_width_top = 3; rsb.border_color = Color("8fc4f5")
+	var rsb := UI.sb(Color(0.055, 0.06, 0.07, 0.97), Color(1, 1, 1, 0.07), 1, 6, 26)
+	rsb.border_width_top = 3; rsb.border_color = UI.ACCENT
+	rsb.shadow_color = Color(0, 0, 0, 0.6); rsb.shadow_size = 30
 	(v.get_parent() as PanelContainer).add_theme_stylebox_override("panel", rsb)
-	var top := UI.hbox(12)
-	v.add_child(top)
-	var tv := UI.vbox(-4)
-	top.add_child(tv)
-	tv.add_child(UI.lbl("ODA AYARLARI" if cfg.has("_edit") else "ODA KUR", 32, Color.WHITE, "RussoOne-Regular"))
-	tv.add_child(UI.lbl(("ÇEVRİMİÇİ ODA  •  arkadaşlarınla oyna" if is_online else "BOT ODASI  •  yapay zekâya karşı"), 15, UI.ACCENT2, "Rajdhani-Bold"))
-	top.add_child(UI.spacer())
-	top.add_child(UI.btn("✕", _close_modal, 20, false, 44, 40))
-	var body := UI.hbox(18)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(body)
 	var redraw := func(): _room_dialog(cfg, is_online, done)
-	# ---------------- left: name, map, mode
-	var left := UI.vbox(10)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(left)
-	_set_label(left, "ODA ADI")
+	# header
+	var top := UI.hbox(14)
+	v.add_child(top)
+	var hic := PanelContainer.new()
+	hic.add_theme_stylebox_override("panel", UI.sb(Color(1, 0.55, 0.12, 0.14), Color(1, 0.55, 0.12, 0.5), 1, 6, 10))
+	hic.add_child(UI.icon("users" if is_online else "gamepad-2", 26, UI.ACCENT))
+	top.add_child(hic)
+	var tv := UI.vbox(-6)
+	top.add_child(tv)
+	tv.add_child(UI.lbl("ODA AYARLARI" if cfg.has("_edit") else "YENİ ODA", 34, Color.WHITE, "Display"))
+	tv.add_child(UI.lbl(("ÇEVRİMİÇİ  •  arkadaşlarınla oyna" if is_online else "BOT ODASI  •  yapay zekâya karşı antrenman"), 15, UI.DIM, "Rajdhani-Bold"))
+	top.add_child(UI.spacer())
+	var nmw := UI.vbox(2)
+	top.add_child(nmw)
+	nmw.add_child(UI.lbl("ODA ADI", 12, UI.DIM, "Rajdhani-Bold"))
 	var le := LineEdit.new()
 	le.text = str(cfg["name"])
 	le.max_length = 28
-	le.custom_minimum_size = Vector2(0, 44)
+	le.custom_minimum_size = Vector2(320, 42)
+	le.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.12), 1, 6, 12))
+	le.add_theme_stylebox_override("focus", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 1, 6, 12))
 	le.text_changed.connect(func(t): cfg["name"] = t)
-	left.add_child(le)
+	nmw.add_child(le)
+	var xb := UI.btn("✕", _close_modal, 20, false, 44, 44)
+	xb.size_flags_vertical = Control.SIZE_SHRINK_END
+	top.add_child(xb)
+	var body := UI.hbox(22)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(body)
+	# ---------------- left: preview, maps, modes
+	var left := UI.vbox(12)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(left)
+	var mid0 := str(cfg["map"])
+	var hero := Control.new()
+	hero.custom_minimum_size = Vector2(0, 320)
+	hero.clip_contents = true
+	left.add_child(hero)
+	var himg := _map_image(mid0)
+	himg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	himg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(himg)
+	var hsh := _grad_fill(Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.92))
+	hsh.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hsh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(hsh)
+	var hfr := Panel.new()
+	hfr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hfr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hfr.add_theme_stylebox_override("panel", UI.sb(Color(0, 0, 0, 0), Color(1, 1, 1, 0.1), 1, 6, 0))
+	hero.add_child(hfr)
+	var hv := UI.vbox(0)
+	hv.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hv.offset_left = 24; hv.offset_right = -24; hv.offset_top = -112; hv.offset_bottom = -16
+	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(hv)
+	var tag := UI.lbl("SEÇİLİ HARİTA  •  " + str(GS.MAPS[mid0].get("size", "")).to_upper(), 13, UI.ACCENT, "Rajdhani-Bold")
+	hv.add_child(tag)
+	hv.add_child(UI.lbl(str(GS.MAPS[mid0]["name"]).to_upper(), 42, Color.WHITE, "Display"))
+	var dl := UI.lbl(str(GS.MAPS[mid0].get("desc", "")), 15, Color(1, 1, 1, 0.75), "Inter")
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dl.custom_minimum_size = Vector2(700, 0)
+	hv.add_child(dl)
 	_set_label(left, "HARİTA")
 	var mg := GridContainer.new()
-	mg.columns = 3
-	mg.add_theme_constant_override("h_separation", 10)
-	mg.add_theme_constant_override("v_separation", 10)
-	left.add_child(mg)
 	mg.columns = 5
-	for mid in GS.MAPS.keys():
-		var sel: bool = cfg["map"] == mid
-		var b := ItemTile.new()
-		b.grade = Color.from_hsv(float(absi(hash(mid)) % 360) / 360.0, 0.5, 0.7)
-		b.sel = sel
-		b.custom_minimum_size = Vector2(140, 150)
+	mg.add_theme_constant_override("h_separation", 8)
+	mg.add_theme_constant_override("v_separation", 8)
+	left.add_child(mg)
+	for mid in GS.map_ids():
+		var sel: bool = mid0 == mid
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(168, 78)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.clip_contents = true
+		b.set_meta("sfx", true)
+		var bsb := UI.sb(Color(0, 0, 0, 0), UI.ACCENT if sel else Color(1, 1, 1, 0.1), 2 if sel else 1, 4, 0)
+		b.add_theme_stylebox_override("normal", bsb)
+		var bhs: StyleBoxFlat = bsb.duplicate(); bhs.border_color = Color(1, 1, 1, 0.5) if not sel else UI.ACCENT
+		b.add_theme_stylebox_override("hover", bhs)
+		b.add_theme_stylebox_override("pressed", bhs)
 		var img := _map_image(mid)
 		img.set_anchors_preset(Control.PRESET_FULL_RECT)
-		img.offset_left = 2; img.offset_right = -2; img.offset_top = 2; img.offset_bottom = -6
-		img.modulate = Color(1, 1, 1) if sel else Color(0.62, 0.62, 0.66)
+		img.modulate = Color(1, 1, 1) if sel else Color(0.55, 0.55, 0.6)
 		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(img)
-		var shade := _grad_fill(Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.85))
+		b.move_child(img, 0)
+		var shade := _grad_fill(Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.88))
 		shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(shade)
-		var emb := MapEmblem.new()
-		emb.text = ""
-		emb.glyph = UI.icon_tex("maps/" + mid)
-		emb.col = b.grade
-		emb.position = Vector2(40, 22); emb.size = Vector2(60, 60)
-		emb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(emb)
-		var l := UI.lbl(str(GS.MAPS[mid]["name"]), 15, Color.WHITE, "Nav", HORIZONTAL_ALIGNMENT_CENTER)
+		var l := UI.lbl(str(GS.MAPS[mid]["name"]).to_upper(), 14, Color.WHITE if sel else Color(1, 1, 1, 0.8), "Rajdhani-Bold")
 		l.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		l.offset_top = -44; l.offset_bottom = -24
+		l.offset_left = 10; l.offset_top = -26; l.offset_bottom = -6
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(l)
-		var sz := UI.lbl(str(GS.MAPS[mid].get("size", "")) + " harita", 11, Color(1, 1, 1, 0.6), "Inter", HORIZONTAL_ALIGNMENT_CENTER)
-		sz.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		sz.offset_top = -24; sz.offset_bottom = -8
-		sz.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(sz)
+		if sel:
+			var bar := ColorRect.new()
+			bar.color = UI.ACCENT
+			bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+			bar.offset_bottom = 3
+			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(bar)
 		b.pressed.connect(func(): cfg["map"] = mid; SFX.ui("ui_toggle", -6); redraw.call())
 		mg.add_child(b)
 	_set_label(left, "OYUN MODU")
 	var mdg := GridContainer.new()
-	mdg.columns = 3
-	mdg.add_theme_constant_override("h_separation", 10)
-	mdg.add_theme_constant_override("v_separation", 10)
+	mdg.columns = 4
+	mdg.add_theme_constant_override("h_separation", 8)
+	mdg.add_theme_constant_override("v_separation", 8)
 	left.add_child(mdg)
 	for md in GS.MODES.keys():
 		var on: bool = cfg["mode"] == md
 		var mb := Button.new()
 		mb.focus_mode = Control.FOCUS_NONE
-		mb.custom_minimum_size = Vector2(238, 64)
-		var mns := UI.sb(Color(0.33, 0.47, 0.6, 0.45) if on else Color(0.14, 0.15, 0.17, 1), Color(0.6, 0.8, 1.0, 0.8) if on else Color(1, 1, 1, 0.06), 1, 2, 0)
-		mns.border_width_left = 4 if on else 1
+		mb.custom_minimum_size = Vector2(208, 58)
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var mns := UI.sb(Color(1, 0.55, 0.12, 0.16) if on else Color(1, 1, 1, 0.035), UI.ACCENT if on else Color(1, 1, 1, 0.08), 1, 4, 0)
 		mb.add_theme_stylebox_override("normal", mns)
-		mb.add_theme_stylebox_override("hover", UI.sb(Color(0.2, 0.22, 0.25, 1), Color(1, 1, 1, 0.3), 1, 2, 0))
-		mb.add_theme_stylebox_override("pressed", mns)
+		var mhs: StyleBoxFlat = mns.duplicate(); mhs.bg_color = Color(1, 1, 1, 0.08) if not on else mns.bg_color
+		mb.add_theme_stylebox_override("hover", mhs)
+		mb.add_theme_stylebox_override("pressed", mhs)
 		var mh := UI.hbox(10)
 		mh.set_anchors_preset(Control.PRESET_FULL_RECT)
 		mh.offset_left = 12
 		mh.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mb.add_child(mh)
-		var ic := UI.icon(str(MODE_ICON_TEX.get(md, "target")), 28, UI.ACCENT2 if on else Color(1, 1, 1, 0.55))
+		var ic := UI.icon(str(MODE_ICON_TEX.get(md, "target")), 26, UI.ACCENT if on else Color(1, 1, 1, 0.5))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mh.add_child(ic)
 		var mv := UI.vbox(-4)
 		mv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mh.add_child(mv)
-		var n1 := UI.lbl(str(GS.MODES[md]["name"]).to_upper(), 18, Color.WHITE, "Rajdhani-Bold")
+		var n1 := UI.lbl(str(GS.MODES[md]["name"]).to_upper(), 16, Color.WHITE if on else Color(1, 1, 1, 0.85), "Rajdhani-Bold")
 		n1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mv.add_child(n1)
-		var n2 := UI.lbl(str(MODE_SHORT.get(md, "")), 13, UI.DIM, "Rajdhani-SemiBold")
+		var n2 := UI.lbl(str(MODE_SHORT.get(md, "")), 12, UI.DIM, "Rajdhani-SemiBold")
 		n2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mv.add_child(n2)
 		mb.pressed.connect(func():
@@ -6457,13 +6584,13 @@ func _room_dialog(cfg: Dictionary, is_online: bool = false, done: Callable = Cal
 		mdg.add_child(mb)
 	# ---------------- right: settings + summary
 	var rp := PanelContainer.new()
-	rp.add_theme_stylebox_override("panel", UI.sb(Color(0.11, 0.115, 0.13, 1), Color(1, 1, 1, 0.06), 1, 2, 18))
-	rp.custom_minimum_size = Vector2(430, 0)
+	rp.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.035), Color(1, 1, 1, 0.07), 1, 6, 20))
+	rp.custom_minimum_size = Vector2(440, 0)
 	body.add_child(rp)
 	var r := UI.vbox(10)
 	rp.add_child(r)
 	var rh0 := UI.hbox(8)
-	rh0.add_child(UI.icon("sliders-horizontal", 20, Color("8fc4f5")))
+	rh0.add_child(UI.icon("sliders-horizontal", 20, UI.ACCENT))
 	rh0.add_child(UI.lbl("KURALLAR", 20, Color.WHITE, "Display"))
 	r.add_child(rh0)
 	var sab: bool = cfg["mode"] == "sabotaj"
@@ -6536,7 +6663,7 @@ func _room_dialog(cfg: Dictionary, is_online: bool = false, done: Callable = Cal
 	var line2 := ("İlk %d tur" % int(cfg["target"])) if sab else ("%d dk  •  hedef %d" % [int(cfg["time"]), int(cfg["target"])])
 	line2 += ("  •  en fazla %d oyuncu" % int(cfg.get("max", 10))) if is_online else ("  •  %d bot  •  %s" % [int(cfg["bots"]), ["Kolay", "Normal", "Zor"][int(cfg["diff"])]])
 	smv.add_child(UI.lbl(line2, 14, UI.DIM, "Rajdhani-SemiBold"))
-	var go := UI.btn(("✔ AYARLARI KAYDET" if cfg.has("_edit") else "▶ ODAYI OLUŞTUR"), func():
+	var go := UI.btn(("AYARLARI KAYDET" if cfg.has("_edit") else "ODAYI OLUŞTUR"), func():
 		cfg.erase("_edit")
 		_close_modal()
 		if done.is_valid():
